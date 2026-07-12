@@ -1,0 +1,91 @@
+version: "3.9"
+
+# ── What is Docker Compose? ─────────────────────────────────────────────────
+# Docker Compose defines multiple containers (services) in one file.
+# "docker compose up" starts all of them, connected via a shared network.
+# Each service runs in its own isolated container.
+#
+# Service map:
+#   goedge    → our proxy (port 8080 exposed to host)
+#   origin1   → mock backend, fast (10ms delay)
+#   origin2   → mock backend, medium (50ms delay)
+#   origin3   → mock backend, slow (200ms delay)
+#   redis     → optional distributed cache/state backend
+# ────────────────────────────────────────────────────────────────────────────
+
+services:
+
+  # ── GoEdge Proxy ─────────────────────────────────────────────────────────
+  goedge:
+    build:
+      context: .            # build from project root
+      dockerfile: Dockerfile
+    ports:
+      - "8080:8080"         # expose proxy port to host machine
+    volumes:
+      - ./config.yaml:/app/config.yaml:ro  # mount config read-only
+    environment:
+      - CONFIG_PATH=/app/config.yaml
+    depends_on:
+      - origin1
+      - origin2
+      - origin3
+      - redis
+    networks:
+      - goedge-net
+    restart: unless-stopped
+
+  # ── Mock Origins ─────────────────────────────────────────────────────────
+  origin1:
+    build:
+      context: .
+      dockerfile: origins/Dockerfile
+    command: ["-port", "9001", "-name", "origin-1", "-delay", "10ms"]
+    expose:
+      - "9001"              # only exposed within the Docker network, not to host
+    networks:
+      - goedge-net
+
+  origin2:
+    build:
+      context: .
+      dockerfile: origins/Dockerfile
+    command: ["-port", "9002", "-name", "origin-2", "-delay", "50ms"]
+    expose:
+      - "9002"
+    networks:
+      - goedge-net
+
+  origin3:
+    build:
+      context: .
+      dockerfile: origins/Dockerfile
+    command: ["-port", "9003", "-name", "origin-3", "-delay", "200ms"]
+    expose:
+      - "9003"
+    networks:
+      - goedge-net
+
+  # ── Redis ─────────────────────────────────────────────────────────────────
+  # Redis is used as the optional distributed cache backend.
+  # When cache.backend = "redis" in config.yaml, GoEdge stores cache entries here.
+  redis:
+    image: redis:7-alpine   # official Redis image, alpine = minimal size
+    expose:
+      - "6379"
+    networks:
+      - goedge-net
+    volumes:
+      - redis-data:/data    # persist data across container restarts
+
+# ── Networks ──────────────────────────────────────────────────────────────
+# Services can only talk to each other via this network.
+# GoEdge refers to origins by service name (origin1:9001, origin2:9002, etc.)
+# Docker's internal DNS resolves service names to container IPs automatically.
+networks:
+  goedge-net:
+    driver: bridge
+
+# ── Volumes ───────────────────────────────────────────────────────────────
+volumes:
+  redis-data:

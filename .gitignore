@@ -1,0 +1,17 @@
+# GoEdge binaries (built output)
+goedge.exe
+goedge
+
+# Benchmark config (not needed in repo)
+config.bench.yaml
+
+# Downloaded Go installer
+*.msi
+*.zip
+
+# Go build cache
+/tmp/
+
+# IDE
+.vscode/
+.idea/

@@ -1,0 +1,100 @@
+# GoEdge Configuration
+# ======================
+# This file is the single source of truth for all GoEdge behaviour.
+# It is loaded once at startup. Edit and restart to apply changes.
+
+server:
+  port: 8080          # The port GoEdge listens on
+  read_timeout: 30    # Seconds to wait for a client to send the full request
+  write_timeout: 30   # Seconds to wait while writing the response back
+
+# ── Routes ─────────────────────────────────────────────────────────────────────
+# Each route maps an incoming request (matched by path prefix or Host header)
+# to a group of backend origin servers.
+#
+# match_type: "path"  → match by URL path prefix (e.g. /api → origin)
+# match_type: "host"  → match by Host header     (e.g. api.example.com → origin)
+routes:
+  - name: "api-route"
+    match_type: "path"
+    match_value: "/api"           # Requests starting with /api go here
+    strip_prefix: false           # If true, removes /api before forwarding
+    load_balancer: "round-robin"  # Strategy: round-robin | least-connections
+    origins:
+      - url: "http://localhost:9001"
+        weight: 1                 # (future use) relative weight for weighted LB
+      - url: "http://localhost:9002"
+        weight: 1
+      - url: "http://localhost:9003"
+        weight: 1
+
+  - name: "default-route"
+    match_type: "path"
+    match_value: "/"              # Catch-all: everything else
+    strip_prefix: false
+    load_balancer: "round-robin"
+    origins:
+      - url: "http://localhost:9001"
+        weight: 1
+
+# ── Cache ──────────────────────────────────────────────────────────────────────
+cache:
+  enabled: true
+  backend: "memory"           # memory | redis
+  default_ttl: 60             # Seconds to cache a response if Cache-Control is absent
+  max_entries: 10000          # Max number of items in the in-memory cache
+  redis_addr: "localhost:6379" # Only used when backend: redis
+
+# ── Rate Limiting ──────────────────────────────────────────────────────────────
+rate_limit:
+  enabled: true
+  requests_per_second: 10     # Token refill rate per IP per second
+  burst_size: 20              # Max tokens an IP can accumulate (allows short bursts)
+  block_threshold: 100        # Requests over limit before IP is temporarily blocked
+  block_duration: 60          # Seconds to block a misbehaving IP
+
+# ── WAF (Web Application Firewall) ─────────────────────────────────────────────
+waf:
+  enabled: true
+  # Rules are checked in order. First match wins → 403 Forbidden.
+  # Each rule has an id, a human-readable name, and a regex pattern.
+  # The pattern is tested against: URL path, query string, and request body.
+  rules:
+    - id: "sqli-001"
+      name: "SQL Injection - Basic OR"
+      pattern: "(?i)(\\bor\\b.+?=.+?|\\bunion\\b.+?\\bselect\\b|\\bselect\\b.+?\\bfrom\\b)"
+
+    - id: "sqli-002"
+      name: "SQL Injection - Comment sequences"
+      pattern: "(?i)(--|#|/\\*|\\*/).*"
+
+    - id: "xss-001"
+      name: "XSS - Script tag"
+      pattern: "(?i)<\\s*script[^>]*>"
+
+    - id: "xss-002"
+      name: "XSS - Event handlers"
+      pattern: "(?i)\\bon\\w+\\s*="
+
+    - id: "xss-003"
+      name: "XSS - javascript: protocol"
+      pattern: "(?i)javascript\\s*:"
+
+    - id: "traversal-001"
+      name: "Path Traversal"
+      pattern: "\\.\\./|\\.\\.\\\\"
+
+# ── Health Checks ──────────────────────────────────────────────────────────────
+health_check:
+  enabled: true
+  interval: 10           # Seconds between health check pings
+  timeout: 3             # Seconds to wait for a ping response
+  path: "/health"        # Path to ping on each origin (GET /health)
+  healthy_threshold: 2   # Consecutive successes to mark as healthy
+  unhealthy_threshold: 2 # Consecutive failures to mark as unhealthy
+
+# ── Logging ────────────────────────────────────────────────────────────────────
+logging:
+  level: "info"        # debug | info | warn | error
+  format: "json"       # json | text
+  output: "stdout"     # stdout | file path (e.g. /var/log/goedge.log)
